@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#fff8ed">
+  <title>BillSplitz — Split the bill</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-icon">B<span>✳</span></span> billsplitz</a>
+    <div class="theme-switch" role="group" aria-label="Choose appearance"><button type="button" class="theme-button active" data-theme="light" aria-pressed="true">☀ Light</button><button type="button" class="theme-button" data-theme="dark" aria-pressed="false">☾ Dark</button></div><button class="reset" id="resetButton" type="button">Reset ↻</button>
+  </header>
+
+  <section class="hero">
+    <div class="eyebrow"><span class="dot"></span> SPLIT THE BILL</div>
+    <h1>Good food.<br><em>Easy splits.</em></h1>
+  </section>
+
+  <section class="calculator">
+    <div class="input-card">
+      <div class="section-label">SPLIT MODE</div>
+      <div class="mode-switch" role="tablist" aria-label="Bill splitting mode">
+        <button type="button" class="mode-button active" data-mode="equal" role="tab" aria-selected="true">
+          <span class="mode-icon">÷</span><span><b>Equal</b><small>Same amount each</small></span>
+        </button>
+        <button type="button" class="mode-button" data-mode="individual" role="tab" aria-selected="false">
+          <span class="mode-icon">↗</span><span><b>By person</b><small>Pay for what you had</small></span>
+        </button>
+      </div>
+
+      <div class="section-label bill-label">BILL TOTAL (SGD)</div>
+      <label class="amount-wrap" for="billAmount">
+        <span class="currency">S$</span>
+        <input id="billAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" autocomplete="off">
+      </label>
+      <p class="field-hint" id="billHint">Before extras, unless marked nett.</p>
+      <div class="quick-amounts">
+        <button type="button" data-amount="20">+$20</button>
+        <button type="button" data-amount="50">+$50</button>
+        <button type="button" data-amount="100">+$100</button>
+        <button type="button" id="clearAmount">Clear</button>
+      </div>
+
+      <section id="equalControls" class="mode-controls">
+        <div class="divider"></div>
+        <div class="people-control">
+          <div><div class="section-label">PEOPLE</div></div>
+          <div class="stepper">
+            <button type="button" id="minusPeople" aria-label="Remove one person">−</button>
+            <strong id="peopleNumber">2</strong>
+            <button type="button" id="plusPeople" aria-label="Add one person">＋</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="individualControls" class="mode-controls" hidden>
+        <div class="divider"></div>
+        <div class="people-title">
+          <div><div class="section-label">EACH PERSON'S FOOD (SGD)</div></div>
+          <button type="button" class="add-person" id="addPerson">＋ Add person</button>
+        </div>
+        <div id="personRows" class="person-rows"></div>
+        <div class="assigned-total"><span>Food amounts entered</span><b id="assignedTotal">S$0.00</b></div>
+        <p class="field-hint" id="remainingHint">Add each person's food total. The amounts should add up to the bill total.</p>
+      </section>
+
+      <div class="divider"></div>
+      <div class="section-label">BILL EXTRAS</div>
+      <div class="nett-row"><label class="nett-option"><input id="nettToggle" type="checkbox"><span><b>Nett price</b><small>GST & service already included</small></span></label></div>
+      <div class="extras-row">
+        <label class="extra-option"><span><b>GST</b><small>9%</small></span><input id="gstToggle" type="checkbox"><i></i></label>
+        <label class="extra-option"><span><b>Service charge</b><small>10%</small></span><input id="serviceToggle" type="checkbox"><i></i></label>
+      </div>
+      <div class="tip-area">
+        <div class="tip-heading"><span>TIP (SGD)</span><small>OPTIONAL</small></div>
+        <div class="tip-options" role="group" aria-label="Choose tip amount">
+          <button type="button" data-tip="0" class="selected">S$0</button>
+          <button type="button" data-tip="2">S$2</button>
+          <button type="button" data-tip="5">S$5</button>
+          <button type="button" data-tip="10">S$10</button>
+        </div>
+        <label class="custom-tip">Custom tip <span>S$</span><input id="customTip" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+      </div>
+    </div>
+
+    <aside class="result-card">
+      <div class="result-top"><span class="section-label">TOTALS</span><span class="result-spark">✳</span></div>
+      <div class="result-caption" id="resultCaption">EACH PERSON PAYS</div>
+      <div class="per-person" id="perPerson">S$0.00</div>
+      <div class="result-meta" id="resultMeta">Add your bill total to see the split.</div>
+      <div class="result-divider"></div>
+      <div class="result-line"><span id="subtotalLabel">Subtotal</span><b id="subtotal">S$0.00</b></div>
+      <div class="result-line" id="gstLine"><span>GST (9%)</span><b id="gstAmount">S$0.00</b></div>
+      <div class="result-line" id="serviceLine"><span>Service (10%)</span><b id="serviceAmount">S$0.00</b></div>
+      <div class="result-line"><span>Tip</span><b id="tipAmount">S$0.00</b></div>
+      <div class="result-divider"></div>
+      <div class="total-line"><span>Total for everyone</span><strong id="totalBill">S$0.00</strong></div>
+      <div id="individualBreakdown" class="individual-breakdown" hidden></div>
+      <button class="copy-button" id="copyButton" type="button">Copy split summary <span>↗</span></button>
+      <p class="feedback" id="feedback" aria-live="polite"></p>
+    </aside>
+  </section>
+
+  <footer><b>BillSplitz <span>✳</span></b><span>LESS TIME FIGURING IT OUT. MORE TIME TO EAT.</span></footer>
+</main>
+<script src="script.js"></script>
+</body>
+</html>
