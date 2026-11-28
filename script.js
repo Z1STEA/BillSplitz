@@ -17,11 +17,15 @@ function setMode(next){
   $('#resultCaption').textContent=mode==='equal'?'EACH PERSON PAYS':'PERSONAL TOTALS';update();
 }
 function update(){
+  // Any change makes an old "Copied!" or warning message out of date.
+  $('#feedback').textContent='';
   const bill=Math.max(0,Number($('#billAmount').value)||0),nett=$('#nettToggle').checked;
   const service=!nett&&$('#serviceToggle').checked?bill*.10:0;
   // Singapore GST is calculated on the subtotal plus service charge.
   const gst=!nett&&$('#gstToggle').checked?(bill+service)*.09:0;
-  const tip=Number($('#customTip').value)>0?Number($('#customTip').value):tipPreset;
+  // A typed custom tip (even 0) wins; an empty box falls back to the chosen preset.
+  const customTip=$('#customTip').value;
+  const tip=customTip!==''?Math.max(0,Number(customTip)||0):tipPreset;
   const extras=gst+service+tip,total=bill+extras;
   const entered=mode==='individual'?personEntries.reduce((sum,p)=>sum+(Number(p.amount)||0),0):bill;
   const matches=mode==='equal'||Math.abs(entered-bill)<.005;
@@ -56,24 +60,28 @@ $('#plusPeople').addEventListener('click',()=>{if(people<30){people++;update();}
 document.querySelectorAll('[data-amount]').forEach(b=>b.addEventListener('click',()=>{$('#billAmount').value=((Number($('#billAmount').value)||0)+Number(b.dataset.amount)).toFixed(2);update();}));
 $('#clearAmount').addEventListener('click',()=>{$('#billAmount').value='';update();});
 document.querySelectorAll('[data-tip]').forEach(b=>b.addEventListener('click',()=>{tipPreset=Number(b.dataset.tip);$('#customTip').value='';document.querySelectorAll('[data-tip]').forEach(x=>x.classList.toggle('selected',x===b));update();}));
-$('#customTip').addEventListener('input',()=>{document.querySelectorAll('[data-tip]').forEach(x=>x.classList.remove('selected'));update();});
+$('#customTip').addEventListener('input',()=>{const typing=$('#customTip').value!=='';document.querySelectorAll('[data-tip]').forEach(x=>x.classList.toggle('selected',!typing&&Number(x.dataset.tip)===tipPreset));update();});
 $('#addPerson').addEventListener('click',()=>{personEntries.push({id:nextPersonId++,name:`Person ${personEntries.length+1}`,amount:''});renderPeople();});
 $('#personRows').addEventListener('input',e=>{const id=Number(e.target.dataset.name||e.target.dataset.personAmount),p=personEntries.find(x=>x.id===id);if(p){if(e.target.dataset.name)p.name=e.target.value;else p.amount=e.target.value;update();}});
 $('#personRows').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(b&&personEntries.length>1){personEntries=personEntries.filter(x=>x.id!==Number(b.dataset.remove));renderPeople();}});
 $('#copyButton').addEventListener('click',async()=>{const r=update();if(r.bill<=0){$('#feedback').textContent='Enter a bill total first';return;}if(!r.matches){$('#feedback').textContent='Check the food amounts';return;}
-const text=['SPLITTAB',`Total: ${money(r.total)}`,'',...r.shares.map(x=>`${x.name}: ${money(x.total)}`),'',`Food: ${money(r.bill)} | GST: ${money(r.gst)} | Service: ${money(r.service)} | Tip: ${money(r.tip)}`].join('\n');
+const text=['BillSplitz',`Total: ${money(r.total)}`,'',...r.shares.map(x=>`${x.name}: ${money(x.total)}`),'',`Food: ${money(r.bill)} | GST: ${money(r.gst)} | Service: ${money(r.service)} | Tip: ${money(r.tip)}`].join('\n');
 try{await navigator.clipboard.writeText(text);}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();}$('#feedback').textContent='Copied!';});
 $('#resetButton').addEventListener('click',()=>{$('#billAmount').value='';$('#gstToggle').checked=false;$('#serviceToggle').checked=false;$('#nettToggle').checked=false;$('#customTip').value='';people=2;tipPreset=0;nextPersonId=3;personEntries=[{id:1,name:'You',amount:''},{id:2,name:'Friend',amount:''}];document.querySelectorAll('[data-tip]').forEach(x=>x.classList.toggle('selected',x.dataset.tip==='0'));$('#feedback').textContent='';setMode('equal');renderPeople();});
-// Switch between the regular and dark appearance.
+// Switch between the regular and dark appearance, and remember the choice.
+function setTheme(theme){
+  document.body.classList.toggle('dark-theme',theme==='dark');
+  document.querySelectorAll('[data-theme]').forEach(option=>{
+    const selected=option.dataset.theme===theme;
+    option.classList.toggle('active',selected);
+    option.setAttribute('aria-pressed',String(selected));
+  });
+}
 document.querySelectorAll('[data-theme]').forEach(button=>{
   button.addEventListener('click',()=>{
-    const dark=button.dataset.theme==='dark';
-    document.body.classList.toggle('dark-theme',dark);
-    document.querySelectorAll('[data-theme]').forEach(option=>{
-      const selected=option===button;
-      option.classList.toggle('active',selected);
-      option.setAttribute('aria-pressed',String(selected));
-    });
+    setTheme(button.dataset.theme);
+    try{localStorage.setItem('billsplitz-theme',button.dataset.theme);}catch{}
   });
 });
+try{if(localStorage.getItem('billsplitz-theme')==='dark')setTheme('dark');}catch{}
 renderPeople();update();
