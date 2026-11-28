@@ -74,8 +74,12 @@
       <div class="section-label">BILL EXTRAS</div>
       <div class="nett-row"><label class="nett-option"><input id="nettToggle" type="checkbox"><span><b>Nett price</b><small>GST & service already included</small></span></label></div>
       <div class="extras-row">
-        <label class="extra-option"><span><b>GST</b><small>9%</small></span><input id="gstToggle" type="checkbox"><i></i></label>
-        <label class="extra-option"><span><b>Service charge</b><small>10%</small></span><input id="serviceToggle" type="checkbox"><i></i></label>
+        <label class="extra-option"><span><b>GST</b><small id="gstRateLabel">9%</small></span><input id="gstToggle" type="checkbox"><i></i></label>
+        <label class="extra-option"><span><b>Service charge</b><small id="serviceRateLabel">10%</small></span><input id="serviceToggle" type="checkbox"><i></i></label>
+      </div>
+      <div class="rate-row">
+        <div class="rate-input"><label for="gstRate">GST rate</label><div class="rate-control"><button type="button" data-rate="gstRate" data-step="-1" aria-label="Lower GST rate">−</button><input id="gstRate" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="9" placeholder="9"><span>%</span><button type="button" data-rate="gstRate" data-step="1" aria-label="Raise GST rate">+</button></div></div>
+        <div class="rate-input"><label for="serviceRate">Service rate</label><div class="rate-control"><button type="button" data-rate="serviceRate" data-step="-1" aria-label="Lower service charge rate">−</button><input id="serviceRate" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="10" placeholder="10"><span>%</span><button type="button" data-rate="serviceRate" data-step="1" aria-label="Raise service charge rate">+</button></div></div>
       </div>
       <div class="tip-area">
         <div class="tip-heading"><span>TIP (SGD)</span><small>OPTIONAL</small></div>
@@ -96,8 +100,8 @@
       <div class="result-meta" id="resultMeta">Add your bill total to see the split.</div>
       <div class="result-divider"></div>
       <div class="result-line"><span id="subtotalLabel">Subtotal</span><b id="subtotal">S$0.00</b></div>
-      <div class="result-line" id="gstLine"><span>GST (9%)</span><b id="gstAmount">S$0.00</b></div>
-      <div class="result-line" id="serviceLine"><span>Service (10%)</span><b id="serviceAmount">S$0.00</b></div>
+      <div class="result-line" id="gstLine"><span id="gstLineLabel">GST (9%)</span><b id="gstAmount">S$0.00</b></div>
+      <div class="result-line" id="serviceLine"><span id="serviceLineLabel">Service (10%)</span><b id="serviceAmount">S$0.00</b></div>
       <div class="result-line"><span>Tip</span><b id="tipAmount">S$0.00</b></div>
       <div class="result-divider"></div>
       <div class="total-line"><span>Total for everyone</span><strong id="totalBill">S$0.00</strong></div>
