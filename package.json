@@ -1,0 +1,12 @@
+{
+  "name": "billsplitz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Split a restaurant bill in Singapore dollars, with GST, service charge and tips.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
