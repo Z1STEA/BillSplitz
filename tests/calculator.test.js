@@ -14,6 +14,7 @@ const {
   formatMoney,
   calculateCharges,
   calculateSplit,
+  settleUp,
   buildSummary,
 } = require('../calculator.js');
 
@@ -204,6 +205,78 @@ test('copied summary text', () => {
   ].join('\n'));
 });
 
+// ---- Who paid --------------------------------------------------------------
+
+const amyBenChloeDev = () => calculateSplit(splitInput({
+  mode: 'individual',
+  bill: 60.65,
+  personEntries: [
+    { name: 'Amy', amount: '25.00' },
+    { name: 'Ben', amount: '12.90' },
+    { name: 'Chloe', amount: '11.42' },
+    { name: 'Dev', amount: '11.33' },
+  ],
+}));
+
+test('who paid: everyone else owes the payer their share', () => {
+  const settlement = settleUp(amyBenChloeDev(), 0); // Amy paid
+  assert.equal(settlement.payerName, 'Amy');
+  assert.equal(settlement.paid, 72.72);
+  assert.equal(settlement.payerShare, 29.98);
+  assert.deepEqual(settlement.owes, [
+    { name: 'Ben', amount: 15.47 },
+    { name: 'Chloe', amount: 13.69 },
+    { name: 'Dev', amount: 13.58 },
+  ]);
+  // What Amy gets back plus her own share is exactly what she paid.
+  assert.equal(settlement.owedToPayer, 42.74);
+  assert.equal(sum([settlement.owedToPayer, settlement.payerShare]), settlement.paid);
+});
+
+test('who paid: works when the payer is not first, and in equal mode', () => {
+  const byPerson = settleUp(amyBenChloeDev(), 2); // Chloe paid
+  assert.deepEqual(byPerson.owes.map((debt) => debt.name), ['Amy', 'Ben', 'Dev']);
+
+  const equal = settleUp(calculateSplit(splitInput({ bill: 50, people: 4 })), 3); // Person 4 paid
+  assert.equal(equal.payerShare, 14.98);
+  assert.deepEqual(equal.owes.map((debt) => debt.amount), [14.99, 14.99, 14.99]);
+});
+
+test('who paid: nothing to settle when no payer, no bill, or the food amounts do not match', () => {
+  assert.equal(settleUp(amyBenChloeDev(), null), null);
+  assert.equal(settleUp(calculateSplit(splitInput({ bill: 0, people: 3 })), 0), null);
+  const mismatch = calculateSplit(splitInput({
+    mode: 'individual',
+    bill: 50,
+    personEntries: [{ name: 'Amy', amount: '20' }, { name: 'Ben', amount: '20' }],
+  }));
+  assert.equal(settleUp(mismatch, 0), null);
+});
+
+test('who paid: people whose share is S$0.00 are left off the list', () => {
+  const result = calculateSplit(splitInput({
+    mode: 'individual',
+    bill: 20,
+    personEntries: [{ name: 'Amy', amount: '20' }, { name: 'Ben', amount: '' }],
+  }));
+  assert.deepEqual(settleUp(result, 0).owes, []);
+});
+
+test('copied summary with who paid', () => {
+  const result = amyBenChloeDev();
+  assert.equal(buildSummary(result, settleUp(result, 0)), [
+    'BillSplitz',
+    'Total: S$72.72 (paid by Amy)',
+    '',
+    'Ben owes Amy: S$15.47',
+    'Chloe owes Amy: S$13.69',
+    'Dev owes Amy: S$13.58',
+    "Amy's own share: S$29.98",
+    '',
+    'Food: S$60.65 | GST (9%): S$6.00 | Service (10%): S$6.07 | Tip: S$0.00',
+  ].join('\n'));
+});
+
 // ---- Random sweep ----------------------------------------------------------
 // Thousands of random bills, each checked against a receipt-style calculation
 // done in whole cents. Uses a fixed seed so every run checks the same bills.
@@ -215,7 +288,7 @@ function seededRandom(seed) {
   };
 }
 
-test('20,000 random bills: lines add up, totals match a receipt, shares add up to the total', () => {
+test('20,000 random bills: lines add up, totals match a receipt, shares and who-paid add up to the total', () => {
   const random = seededRandom(2026);
   const tips = [0, 2, 5, 10];
 
@@ -245,5 +318,12 @@ test('20,000 random bills: lines add up, totals match a receipt, shares add up t
 
     assert.equal(byPerson.amountsMatch, true, `food amounts should match for ${label}`);
     assert.equal(sum(shareTotals(byPerson)), byPerson.total, `by-person shares do not add up for ${label}`);
+
+    // Whoever paid gets back exactly the bill minus their own share.
+    for (const split of [result, byPerson]) {
+      const payer = Math.floor(random() * split.shares.length);
+      const settlement = settleUp(split, payer);
+      assert.equal(sum([settlement.owedToPayer, settlement.payerShare]), split.total, `who-paid does not add up for ${label}`);
+    }
   }
 });

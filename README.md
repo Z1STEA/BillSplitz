@@ -19,7 +19,8 @@
 - **Receipt-accurate rounding**
   - Each charge is rounded to the cent (half a cent rounds up), so the lines always add up to the total.
   - Any leftover cent goes to the last person, so the shares add up exactly.
-- **Copy split summary**: a ready-to-paste breakdown for the group chat.
+- **Who paid**: pick the person who paid the whole bill to see what everyone else owes them, e.g. "Ben owes Amy S$15.47". The payer still pays their own share; they've just paid it already.
+- **Copy split summary**: a ready-to-paste breakdown for the group chat, including who owes whom.
 - **Light and dark themes**: your choice is remembered.
 - **Works on phones**: no sign-up, nothing to install.
 
@@ -49,8 +50,9 @@ The tests cover:
 - GST and service rounding, including half-cent cases.
 - Custom rates and nett prices.
 - Equal and by-person splits, including the leftover cent.
+- Who owes the person who paid.
 - The copied summary.
-- A check of 20,000 random bills: each one's breakdown must add up, match a receipt-style calculation and split back to the exact total.
+- A check of 20,000 random bills: each one's breakdown must add up, match a receipt-style calculation and split back to the exact total, including what's owed to whoever paid.
 
 ## Project structure
 

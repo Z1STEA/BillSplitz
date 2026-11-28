@@ -17,6 +17,7 @@
     stepRate,
     chooseTip,
     calculateSplit,
+    settleUp,
     buildSummary,
   } = window.BillSplitz;
 
@@ -35,6 +36,10 @@
     tipPreset: 0,
     nextPersonId: 3,
     personEntries: startingPeople(),
+    // Who paid the whole bill, remembered separately for each mode:
+    // equal mode stores a position (0 = Person 1), by-person mode a person's id.
+    // null means "Not set".
+    paidBy: { equal: null, individual: null },
   };
 
   function startingPeople() {
@@ -99,7 +104,70 @@
       showByPersonResult(result);
     }
 
+    showPayerOptions(result);
+    result.settlement = settleUp(result, payerIndex());
+    showSettlement(result.settlement);
+
     return result;
+  }
+
+  // ---- Who paid ------------------------------------------------------------
+
+  /** Position of the payer in the list of shares, or null if nobody is picked. */
+  function payerIndex() {
+    if (state.mode === 'equal') {
+      const index = state.paidBy.equal;
+      return index !== null && index < state.people ? index : null;
+    }
+    const index = state.personEntries.findIndex((person) => person.id === state.paidBy.individual);
+    return index === -1 ? null : index;
+  }
+
+  /** Keep the "Who paid" dropdown in step with the people (and their names). */
+  function showPayerOptions(result) {
+    const select = $('#paidBy');
+    const values = state.mode === 'equal'
+      ? result.shares.map((_, index) => String(index))
+      : state.personEntries.map((person) => String(person.id));
+    const options = [{ value: '', label: 'Not set' }]
+      .concat(result.shares.map((share, index) => ({ value: values[index], label: share.name })));
+
+    // Only rebuild when the list changed, so an open dropdown isn't disturbed.
+    const signature = JSON.stringify(options);
+    if (select.dataset.signature !== signature) {
+      select.innerHTML = options
+        .map((option) => `<option value="${escapeText(option.value)}">${escapeText(option.label)}</option>`)
+        .join('');
+      select.dataset.signature = signature;
+    }
+
+    const index = payerIndex();
+    if (index === null) {
+      // The payer was removed (or there are fewer people now): back to "Not set".
+      state.paidBy[state.mode] = null;
+    }
+    select.value = index === null ? '' : values[index];
+  }
+
+  function onPayerChange() {
+    const value = $('#paidBy').value;
+    state.paidBy[state.mode] = value === '' ? null : Number(value);
+    update();
+  }
+
+  /** The "Amy paid … / Ben owes Amy …" box in the results card. */
+  function showSettlement(settlement) {
+    $('#settleUp').hidden = !settlement;
+    if (!settlement) return;
+
+    const { payerName, paid, payerShare, owes, owedToPayer } = settlement;
+    $('#settleTitle').textContent = `${payerName} paid ${formatMoney(paid)}`;
+    $('#settleRows').innerHTML = owes
+      .map((debt) => `<div class="settle-row"><span>${escapeText(debt.name)} owes ${escapeText(payerName)}</span><b>${formatMoney(debt.amount)}</b></div>`)
+      .join('');
+    $('#settleNote').textContent = owes.length
+      ? `${payerName} gets back ${formatMoney(owedToPayer)} in total. Their own share was ${formatMoney(payerShare)}.`
+      : `Nobody else owes anything; ${payerName} covered only their own share.`;
   }
 
   /** Grey out GST/service controls for nett prices and keep the rate labels current. */
@@ -264,7 +332,7 @@
       return;
     }
 
-    await copyText(buildSummary(result));
+    await copyText(buildSummary(result, result.settlement));
     $('#feedback').textContent = 'Copied!';
   }
 
@@ -297,6 +365,7 @@
     state.tipPreset = 0;
     state.nextPersonId = 3;
     state.personEntries = startingPeople();
+    state.paidBy = { equal: null, individual: null };
 
     $$('[data-tip]').forEach((option) => option.classList.toggle('selected', option.dataset.tip === '0'));
     $('#feedback').textContent = '';
@@ -385,6 +454,7 @@
 
   $('#copyButton').addEventListener('click', copySummary);
   $('#resetButton').addEventListener('click', resetAll);
+  $('#paidBy').addEventListener('change', onPayerChange);
 
   $$('[data-theme]').forEach((button) => {
     button.addEventListener('click', () => {

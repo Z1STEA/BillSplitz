@@ -175,9 +175,51 @@
     };
   }
 
-  /** The text the "Copy split summary" button puts on the clipboard. */
-  function buildSummary(result) {
-    const shareLines = result.shares.map((share) => `${share.name}: ${formatMoney(share.total)}`);
+  // ---- Who paid ------------------------------------------------------------
+
+  /**
+   * When one person paid the whole bill, work out who owes them what.
+   *
+   * The payer is not left out of the split: they still pay their own share,
+   * they have just paid it already. Everyone else owes the payer their share.
+   * People whose share is S$0.00 owe nothing and are left off the list.
+   *
+   * payerIndex is the payer's position in result.shares, or null for "not set".
+   * Returns null when there is nothing to settle.
+   */
+  function settleUp(result, payerIndex) {
+    const payer = payerIndex === null || payerIndex === undefined ? null : result.shares[payerIndex];
+    if (!payer || result.total <= 0 || !result.amountsMatch) return null;
+
+    const owes = result.shares
+      .filter((share, index) => index !== payerIndex && share.total > 0)
+      .map((share) => ({ name: share.name, amount: share.total }));
+
+    return {
+      payerName: payer.name,
+      paid: result.total,
+      payerShare: payer.total,
+      owes,
+      // What the payer gets back in total (everyone else's shares).
+      owedToPayer: roundToCents(owes.reduce((sum, debt) => sum + debt.amount, 0)),
+    };
+  }
+
+  /**
+   * The text the "Copy split summary" button puts on the clipboard.
+   * With a settlement (from settleUp), it lists who owes the payer instead of
+   * plain shares.
+   */
+  function buildSummary(result, settlement) {
+    const shareLines = settlement
+      ? [
+        ...settlement.owes.map((debt) => `${debt.name} owes ${settlement.payerName}: ${formatMoney(debt.amount)}`),
+        `${settlement.payerName}'s own share: ${formatMoney(settlement.payerShare)}`,
+      ]
+      : result.shares.map((share) => `${share.name}: ${formatMoney(share.total)}`);
+    const totalLine = settlement
+      ? `Total: ${formatMoney(result.total)} (paid by ${settlement.payerName})`
+      : `Total: ${formatMoney(result.total)}`;
     const breakdown = [
       `Food: ${formatMoney(result.bill)}`,
       `GST (${formatPercent(result.gstRate)}): ${formatMoney(result.gst)}`,
@@ -185,7 +227,7 @@
       `Tip: ${formatMoney(result.tip)}`,
     ].join(' | ');
 
-    return ['BillSplitz', `Total: ${formatMoney(result.total)}`, '', ...shareLines, '', breakdown].join('\n');
+    return ['BillSplitz', totalLine, '', ...shareLines, '', breakdown].join('\n');
   }
 
   const BillSplitz = {
@@ -205,6 +247,7 @@
     sharesByFood,
     roundShares,
     calculateSplit,
+    settleUp,
     buildSummary,
   };
 
