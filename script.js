@@ -1,103 +1,402 @@
-const $=selector=>document.querySelector(selector);
-const money=value=>'S$'+value.toFixed(2);
-// Default rates in percent. Change these here if Singapore's GST or the usual service charge changes.
-const DEFAULT_GST=9,DEFAULT_SERVICE=10;
-// Read a rate box: an empty or invalid box falls back to the default; values are kept between 0 and 100.
-function readRate(id,fallback){const raw=$('#'+id).value;if(raw==='')return fallback;const n=Number(raw);return Number.isFinite(n)?Math.min(100,Math.max(0,n)):fallback;}
-const percent=rate=>`${Number(rate.toFixed(2))}%`;
-let mode='equal',people=2,tipPreset=0,nextPersonId=3;
-let personEntries=[{id:1,name:'You',amount:''},{id:2,name:'Friend',amount:''}];
-function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function renderPeople(){
-  $('#personRows').innerHTML=personEntries.map(person=>`<div class="person-row">
+/*
+ * BillSplitz page code: reads the form, shows the results and handles the
+ * buttons. All the money maths is in calculator.js (window.BillSplitz).
+ */
+(function () {
+  'use strict';
+
+  const {
+    DEFAULT_GST_RATE,
+    DEFAULT_SERVICE_RATE,
+    MIN_PEOPLE,
+    MAX_PEOPLE,
+    toNumber,
+    formatMoney,
+    formatPercent,
+    parseRate,
+    stepRate,
+    chooseTip,
+    calculateSplit,
+    buildSummary,
+  } = window.BillSplitz;
+
+  const $ = (selector) => document.querySelector(selector);
+  const $$ = (selector) => document.querySelectorAll(selector);
+
+  const THEME_STORAGE_KEY = 'billsplitz-theme';
+
+  // ---- State ---------------------------------------------------------------
+  // Everything else (bill, toggles, rates, custom tip) is read straight from
+  // the form each time.
+
+  const state = {
+    mode: 'equal', // 'equal' or 'individual'
+    people: 2,
+    tipPreset: 0,
+    nextPersonId: 3,
+    personEntries: startingPeople(),
+  };
+
+  function startingPeople() {
+    return [
+      { id: 1, name: 'You', amount: '' },
+      { id: 2, name: 'Friend', amount: '' },
+    ];
+  }
+
+  // ---- Reading the form ----------------------------------------------------
+
+  function readGstRate() {
+    return parseRate($('#gstRate').value, DEFAULT_GST_RATE);
+  }
+
+  function readServiceRate() {
+    return parseRate($('#serviceRate').value, DEFAULT_SERVICE_RATE);
+  }
+
+  function defaultRateFor(rateInputId) {
+    return rateInputId === 'gstRate' ? DEFAULT_GST_RATE : DEFAULT_SERVICE_RATE;
+  }
+
+  function readInputs() {
+    return {
+      mode: state.mode,
+      bill: Math.max(0, toNumber($('#billAmount').value)),
+      nett: $('#nettToggle').checked,
+      serviceOn: $('#serviceToggle').checked,
+      gstOn: $('#gstToggle').checked,
+      serviceRate: readServiceRate(),
+      gstRate: readGstRate(),
+      tip: chooseTip($('#customTip').value, state.tipPreset),
+      people: state.people,
+      personEntries: state.personEntries,
+    };
+  }
+
+  // ---- Showing the results -------------------------------------------------
+
+  /** Escape text before putting it inside HTML, so names like "<b>" show as typed. */
+  function escapeText(value) {
+    const replacements = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(value).replace(/[&<>"']/g, (char) => replacements[char]);
+  }
+
+  /** Recalculate and redraw everything. Called after any change. */
+  function update() {
+    // Any change makes an old "Copied!" or warning message out of date.
+    $('#feedback').textContent = '';
+
+    const input = readInputs();
+    const result = calculateSplit(input);
+
+    showExtrasControls(input);
+    showBreakdown(input, result);
+    showPeopleCounter();
+
+    if (state.mode === 'equal') {
+      showEqualResult(result);
+    } else {
+      showByPersonResult(result);
+    }
+
+    return result;
+  }
+
+  /** Grey out GST/service controls for nett prices and keep the rate labels current. */
+  function showExtrasControls({ nett, gstRate, serviceRate }) {
+    $('#gstToggle').disabled = nett;
+    $('#serviceToggle').disabled = nett;
+    $('#gstRate').disabled = nett;
+    $('#serviceRate').disabled = nett;
+
+    $$('[data-rate]').forEach((button) => {
+      const rate = button.dataset.rate === 'gstRate' ? gstRate : serviceRate;
+      const lowering = Number(button.dataset.step) < 0;
+      button.disabled = nett || (lowering ? rate <= 0 : rate >= 100);
+    });
+
+    $('#gstRateLabel').textContent = formatPercent(gstRate);
+    $('#serviceRateLabel').textContent = formatPercent(serviceRate);
+    $('#gstLineLabel').textContent = `GST (${formatPercent(gstRate)})`;
+    $('#serviceLineLabel').textContent = `Service (${formatPercent(serviceRate)})`;
+  }
+
+  /** The subtotal / GST / service / tip / total lines in the results card. */
+  function showBreakdown({ nett, gstOn, serviceOn }, result) {
+    $('#gstLine').hidden = nett || !gstOn;
+    $('#serviceLine').hidden = nett || !serviceOn;
+    $('#subtotalLabel').textContent = nett ? 'Nett total' : 'Food subtotal';
+
+    $('#subtotal').textContent = formatMoney(result.bill);
+    $('#gstAmount').textContent = formatMoney(result.gst);
+    $('#serviceAmount').textContent = formatMoney(result.service);
+    $('#tipAmount').textContent = formatMoney(result.tip);
+    $('#totalBill').textContent = formatMoney(result.total);
+  }
+
+  function showPeopleCounter() {
+    $('#peopleNumber').textContent = state.people;
+    $('#minusPeople').disabled = state.people <= MIN_PEOPLE;
+    $('#plusPeople').disabled = state.people >= MAX_PEOPLE;
+  }
+
+  function showEqualResult(result) {
+    $('#perPerson').textContent = formatMoney(result.eachPays);
+    $('#resultMeta').textContent = result.bill > 0
+      ? `Split between ${state.people} people`
+      : 'Enter the bill total';
+    $('#individualBreakdown').hidden = true;
+  }
+
+  function showByPersonResult(result) {
+    $('#assignedTotal').textContent = formatMoney(result.foodEntered);
+    $('#remainingHint').textContent = describeFoodAmounts(result);
+    $('#remainingHint').classList.toggle('warning', !result.amountsMatch);
+
+    $('#perPerson').textContent = `${state.personEntries.length} people`;
+    $('#resultMeta').textContent = result.amountsMatch
+      ? 'Extras are shared by food cost'
+      : 'Make food amounts match the bill';
+
+    $('#individualBreakdown').hidden = false;
+    $('#individualBreakdown').innerHTML = result.shares
+      .map((share) => `<div class="individual-row"><span>${escapeText(share.name)}</span><b>${formatMoney(share.total)}</b></div>`)
+      .join('');
+  }
+
+  /** The hint under the by-person rows: do the food amounts add up to the bill? */
+  function describeFoodAmounts({ bill, foodEntered, amountsMatch }) {
+    if (bill === 0) return 'Enter the bill total first';
+    if (amountsMatch) return 'Amounts match the bill';
+
+    const difference = bill - foodEntered;
+    return difference > 0
+      ? `${formatMoney(difference)} left to assign`
+      : `${formatMoney(Math.abs(difference))} over the bill`;
+  }
+
+  /** Rebuild the by-person rows (name, food amount, remove button). */
+  function renderPeople() {
+    $('#personRows').innerHTML = state.personEntries.map((person) => `<div class="person-row">
     <label><span>NAME</span><input type="text" maxlength="22" value="${escapeText(person.name)}" data-name="${person.id}"></label>
     <label><span>FOOD (S$)</span><input type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="${person.amount}" data-person-amount="${person.id}"></label>
     <button type="button" class="remove-person" data-remove="${person.id}" aria-label="Remove person">×</button></div>`).join('');
-  update();
-}
-function setMode(next){
-  mode=next;
-  document.querySelectorAll('[data-mode]').forEach(b=>{const active=b.dataset.mode===mode;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));});
-  $('#equalControls').hidden=mode!=='equal';$('#individualControls').hidden=mode!=='individual';
-  $('#resultCaption').textContent=mode==='equal'?'EACH PERSON PAYS':'PERSONAL TOTALS';update();
-}
-function update(){
-  // Any change makes an old "Copied!" or warning message out of date.
-  $('#feedback').textContent='';
-  const bill=Math.max(0,Number($('#billAmount').value)||0),nett=$('#nettToggle').checked;
-  const gstRate=readRate('gstRate',DEFAULT_GST),serviceRate=readRate('serviceRate',DEFAULT_SERVICE);
-  // Work in whole cents and round each charge like a receipt does (half a cent rounds up),
-  // so the lines shown always add up to the total.
-  const billCents=Math.round(bill*100);
-  const serviceCents=!nett&&$('#serviceToggle').checked?Math.round(billCents*serviceRate/100):0;
-  // Singapore GST is calculated on the subtotal plus the rounded service charge.
-  const gstCents=!nett&&$('#gstToggle').checked?Math.round((billCents+serviceCents)*gstRate/100):0;
-  const service=serviceCents/100,gst=gstCents/100;
-  // A typed custom tip (even 0) wins; an empty box falls back to the chosen preset.
-  const customTip=$('#customTip').value;
-  const tip=customTip!==''?Math.max(0,Number(customTip)||0):tipPreset;
-  const extras=gst+service+tip,total=bill+extras;
-  const entered=mode==='individual'?personEntries.reduce((sum,p)=>sum+(Number(p.amount)||0),0):bill;
-  const matches=mode==='equal'||Math.abs(entered-bill)<.005;
-  let shares=mode==='equal'
-    ?Array.from({length:people},(_,i)=>({name:`Person ${i+1}`,total:total/people}))
-    :personEntries.map(p=>({name:p.name.trim()||'Unnamed',total:(Number(p.amount)||0)+(bill>0?extras*(Number(p.amount)||0)/bill:0)}));
-  shares=shares.map(x=>({...x,total:Math.round(x.total*100)/100}));
-  const roundedTotal=Math.round(total*100)/100;
-  if(shares.length&&matches){const diff=Math.round((roundedTotal-shares.reduce((sum,x)=>sum+x.total,0))*100)/100;shares[shares.length-1].total=Math.round((shares[shares.length-1].total+diff)*100)/100;}
-  $('#gstToggle').disabled=nett;$('#serviceToggle').disabled=nett;$('#gstRate').disabled=nett;$('#serviceRate').disabled=nett;
-  document.querySelectorAll('[data-rate]').forEach(b=>{const r=b.dataset.rate==='gstRate'?gstRate:serviceRate;b.disabled=nett||(Number(b.dataset.step)<0?r<=0:r>=100);});
-  $('#gstRateLabel').textContent=percent(gstRate);$('#serviceRateLabel').textContent=percent(serviceRate);
-  $('#gstLineLabel').textContent=`GST (${percent(gstRate)})`;$('#serviceLineLabel').textContent=`Service (${percent(serviceRate)})`;
-  $('#gstLine').hidden=nett||!$('#gstToggle').checked;$('#serviceLine').hidden=nett||!$('#serviceToggle').checked;
-  $('#subtotalLabel').textContent=nett?'Nett total':'Food subtotal';
-  $('#subtotal').textContent=money(bill);$('#gstAmount').textContent=money(gst);$('#serviceAmount').textContent=money(service);$('#tipAmount').textContent=money(tip);$('#totalBill').textContent=money(roundedTotal);
-  $('#peopleNumber').textContent=people;$('#minusPeople').disabled=people<=1;$('#plusPeople').disabled=people>=30;
-  if(mode==='equal'){ $('#perPerson').textContent=money(total/people);$('#resultMeta').textContent=bill>0?`Split between ${people} people`:'Enter the bill total';}
-  else{
-    $('#assignedTotal').textContent=money(entered);
-    const diff=bill-entered;
-    $('#remainingHint').textContent=bill===0?'Enter the bill total first':matches?'Amounts match the bill':diff>0?`${money(diff)} left to assign`:`${money(Math.abs(diff))} over the bill`;
-    $('#remainingHint').classList.toggle('warning',!matches);
-    $('#perPerson').textContent=`${personEntries.length} people`;
-    $('#resultMeta').textContent=matches?'Extras are shared by food cost':'Make food amounts match the bill';
+    update();
   }
-  $('#individualBreakdown').hidden=mode!=='individual';
-  if(mode==='individual')$('#individualBreakdown').innerHTML=shares.map(x=>`<div class="individual-row"><span>${escapeText(x.name)}</span><b>${money(x.total)}</b></div>`).join('');
-  return {bill,gst,service,tip,gstRate,serviceRate,total:roundedTotal,shares,matches};
-}
-document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
-['billAmount','gstToggle','serviceToggle','nettToggle','customTip','gstRate','serviceRate'].forEach(id=>$('#'+id).addEventListener('input',update));
-// − / + buttons beside the GST and service rate boxes move the rate by 1%.
-document.querySelectorAll('[data-rate]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.rate,current=readRate(id,id==='gstRate'?DEFAULT_GST:DEFAULT_SERVICE);$('#'+id).value=Math.min(100,Math.max(0,Math.round((current+Number(b.dataset.step))*100)/100));update();}));
-$('#minusPeople').addEventListener('click',()=>{if(people>1){people--;update();}});
-$('#plusPeople').addEventListener('click',()=>{if(people<30){people++;update();}});
-document.querySelectorAll('[data-amount]').forEach(b=>b.addEventListener('click',()=>{$('#billAmount').value=((Number($('#billAmount').value)||0)+Number(b.dataset.amount)).toFixed(2);update();}));
-$('#clearAmount').addEventListener('click',()=>{$('#billAmount').value='';update();});
-document.querySelectorAll('[data-tip]').forEach(b=>b.addEventListener('click',()=>{tipPreset=Number(b.dataset.tip);$('#customTip').value='';document.querySelectorAll('[data-tip]').forEach(x=>x.classList.toggle('selected',x===b));update();}));
-$('#customTip').addEventListener('input',()=>{const typing=$('#customTip').value!=='';document.querySelectorAll('[data-tip]').forEach(x=>x.classList.toggle('selected',!typing&&Number(x.dataset.tip)===tipPreset));update();});
-$('#addPerson').addEventListener('click',()=>{personEntries.push({id:nextPersonId++,name:`Person ${personEntries.length+1}`,amount:''});renderPeople();});
-$('#personRows').addEventListener('input',e=>{const id=Number(e.target.dataset.name||e.target.dataset.personAmount),p=personEntries.find(x=>x.id===id);if(p){if(e.target.dataset.name)p.name=e.target.value;else p.amount=e.target.value;update();}});
-$('#personRows').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(b&&personEntries.length>1){personEntries=personEntries.filter(x=>x.id!==Number(b.dataset.remove));renderPeople();}});
-$('#copyButton').addEventListener('click',async()=>{const r=update();if(r.bill<=0){$('#feedback').textContent='Enter a bill total first';return;}if(!r.matches){$('#feedback').textContent='Check the food amounts';return;}
-const text=['BillSplitz',`Total: ${money(r.total)}`,'',...r.shares.map(x=>`${x.name}: ${money(x.total)}`),'',`Food: ${money(r.bill)} | GST (${percent(r.gstRate)}): ${money(r.gst)} | Service (${percent(r.serviceRate)}): ${money(r.service)} | Tip: ${money(r.tip)}`].join('\n');
-try{await navigator.clipboard.writeText(text);}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();}$('#feedback').textContent='Copied!';});
-$('#resetButton').addEventListener('click',()=>{$('#billAmount').value='';$('#gstToggle').checked=false;$('#serviceToggle').checked=false;$('#nettToggle').checked=false;$('#gstRate').value=DEFAULT_GST;$('#serviceRate').value=DEFAULT_SERVICE;$('#customTip').value='';people=2;tipPreset=0;nextPersonId=3;personEntries=[{id:1,name:'You',amount:''},{id:2,name:'Friend',amount:''}];document.querySelectorAll('[data-tip]').forEach(x=>x.classList.toggle('selected',x.dataset.tip==='0'));$('#feedback').textContent='';setMode('equal');renderPeople();});
-// Switch between the regular and dark appearance, and remember the choice.
-function setTheme(theme){
-  document.body.classList.toggle('dark-theme',theme==='dark');
-  document.querySelectorAll('[data-theme]').forEach(option=>{
-    const selected=option.dataset.theme===theme;
-    option.classList.toggle('active',selected);
-    option.setAttribute('aria-pressed',String(selected));
+
+  // ---- Split mode ----------------------------------------------------------
+
+  function setMode(nextMode) {
+    state.mode = nextMode;
+    $$('[data-mode]').forEach((button) => {
+      const active = button.dataset.mode === nextMode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+    });
+    $('#equalControls').hidden = nextMode !== 'equal';
+    $('#individualControls').hidden = nextMode !== 'individual';
+    $('#resultCaption').textContent = nextMode === 'equal' ? 'EACH PERSON PAYS' : 'PERSONAL TOTALS';
+    update();
+  }
+
+  // ---- Tip -----------------------------------------------------------------
+
+  function chooseTipPreset(button) {
+    state.tipPreset = Number(button.dataset.tip);
+    $('#customTip').value = '';
+    $$('[data-tip]').forEach((option) => option.classList.toggle('selected', option === button));
+    update();
+  }
+
+  /** While a custom tip is typed, no preset is highlighted; clearing it brings the preset back. */
+  function onCustomTipInput() {
+    const typing = $('#customTip').value !== '';
+    $$('[data-tip]').forEach((option) => {
+      option.classList.toggle('selected', !typing && Number(option.dataset.tip) === state.tipPreset);
+    });
+    update();
+  }
+
+  // ---- People (by-person mode) ---------------------------------------------
+
+  function addPerson() {
+    state.personEntries.push({
+      id: state.nextPersonId++,
+      name: `Person ${state.personEntries.length + 1}`,
+      amount: '',
+    });
+    renderPeople();
+  }
+
+  function onPersonRowInput(event) {
+    const field = event.target;
+    const id = Number(field.dataset.name || field.dataset.personAmount);
+    const person = state.personEntries.find((entry) => entry.id === id);
+    if (!person) return;
+
+    if (field.dataset.name) {
+      person.name = field.value;
+    } else {
+      person.amount = field.value;
+    }
+    update();
+  }
+
+  function onPersonRowClick(event) {
+    const removeButton = event.target.closest('[data-remove]');
+    if (!removeButton || state.personEntries.length <= 1) return;
+
+    const id = Number(removeButton.dataset.remove);
+    state.personEntries = state.personEntries.filter((entry) => entry.id !== id);
+    renderPeople();
+  }
+
+  // ---- Copy summary --------------------------------------------------------
+
+  async function copySummary() {
+    const result = update();
+    if (result.bill <= 0) {
+      $('#feedback').textContent = 'Enter a bill total first';
+      return;
+    }
+    if (!result.amountsMatch) {
+      $('#feedback').textContent = 'Check the food amounts';
+      return;
+    }
+
+    await copyText(buildSummary(result));
+    $('#feedback').textContent = 'Copied!';
+  }
+
+  /** Copy to the clipboard, with an older fallback for browsers that block the clipboard API. */
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+  }
+
+  // ---- Reset ---------------------------------------------------------------
+
+  function resetAll() {
+    $('#billAmount').value = '';
+    $('#gstToggle').checked = false;
+    $('#serviceToggle').checked = false;
+    $('#nettToggle').checked = false;
+    $('#gstRate').value = DEFAULT_GST_RATE;
+    $('#serviceRate').value = DEFAULT_SERVICE_RATE;
+    $('#customTip').value = '';
+
+    state.people = 2;
+    state.tipPreset = 0;
+    state.nextPersonId = 3;
+    state.personEntries = startingPeople();
+
+    $$('[data-tip]').forEach((option) => option.classList.toggle('selected', option.dataset.tip === '0'));
+    $('#feedback').textContent = '';
+    setMode('equal');
+    renderPeople();
+  }
+
+  // ---- Light / dark theme --------------------------------------------------
+
+  function setTheme(theme) {
+    document.body.classList.toggle('dark-theme', theme === 'dark');
+    $$('[data-theme]').forEach((option) => {
+      const selected = option.dataset.theme === theme;
+      option.classList.toggle('active', selected);
+      option.setAttribute('aria-pressed', String(selected));
+    });
+  }
+
+  /** Remember the theme in this browser. Storage can be blocked (private mode), so failures are ignored. */
+  function saveTheme(theme) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {}
+  }
+
+  function loadSavedTheme() {
+    try {
+      if (localStorage.getItem(THEME_STORAGE_KEY) === 'dark') setTheme('dark');
+    } catch {}
+  }
+
+  // ---- Wire up the buttons and inputs --------------------------------------
+
+  $$('[data-mode]').forEach((button) => {
+    button.addEventListener('click', () => setMode(button.dataset.mode));
   });
-}
-document.querySelectorAll('[data-theme]').forEach(button=>{
-  button.addEventListener('click',()=>{
-    setTheme(button.dataset.theme);
-    try{localStorage.setItem('billsplitz-theme',button.dataset.theme);}catch{}
+
+  ['billAmount', 'gstToggle', 'serviceToggle', 'nettToggle', 'customTip', 'gstRate', 'serviceRate'].forEach((id) => {
+    $('#' + id).addEventListener('input', update);
   });
-});
-try{if(localStorage.getItem('billsplitz-theme')==='dark')setTheme('dark');}catch{}
-$('#gstRate').value=DEFAULT_GST;$('#serviceRate').value=DEFAULT_SERVICE;
-renderPeople();update();
+
+  // − / + beside the GST and service rate boxes move the rate by 1%.
+  $$('[data-rate]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const id = button.dataset.rate;
+      const current = parseRate($('#' + id).value, defaultRateFor(id));
+      $('#' + id).value = stepRate(current, Number(button.dataset.step));
+      update();
+    });
+  });
+
+  $('#minusPeople').addEventListener('click', () => {
+    if (state.people > MIN_PEOPLE) {
+      state.people--;
+      update();
+    }
+  });
+  $('#plusPeople').addEventListener('click', () => {
+    if (state.people < MAX_PEOPLE) {
+      state.people++;
+      update();
+    }
+  });
+
+  // +$20 / +$50 / +$100 add to whatever is already in the bill box.
+  $$('[data-amount]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const newBill = toNumber($('#billAmount').value) + Number(button.dataset.amount);
+      $('#billAmount').value = newBill.toFixed(2);
+      update();
+    });
+  });
+  $('#clearAmount').addEventListener('click', () => {
+    $('#billAmount').value = '';
+    update();
+  });
+
+  $$('[data-tip]').forEach((button) => {
+    button.addEventListener('click', () => chooseTipPreset(button));
+  });
+  $('#customTip').addEventListener('input', onCustomTipInput);
+
+  $('#addPerson').addEventListener('click', addPerson);
+  $('#personRows').addEventListener('input', onPersonRowInput);
+  $('#personRows').addEventListener('click', onPersonRowClick);
+
+  $('#copyButton').addEventListener('click', copySummary);
+  $('#resetButton').addEventListener('click', resetAll);
+
+  $$('[data-theme]').forEach((button) => {
+    button.addEventListener('click', () => {
+      setTheme(button.dataset.theme);
+      saveTheme(button.dataset.theme);
+    });
+  });
+
+  // ---- Start-up ------------------------------------------------------------
+
+  loadSavedTheme();
+  $('#gstRate').value = DEFAULT_GST_RATE;
+  $('#serviceRate').value = DEFAULT_SERVICE_RATE;
+  renderPeople();
+})();
